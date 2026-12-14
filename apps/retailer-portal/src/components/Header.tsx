@@ -26,6 +26,7 @@ export const Header: React.FC<HeaderProps> = ({ onMenuClick }) => {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [userDropdownOpen, setUserDropdownOpen] = useState(false);
   const searchRef = useRef<HTMLDivElement>(null);
+  const userDropdownRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
 
   const qLower = query.trim().toLowerCase();
@@ -45,6 +46,9 @@ export const Header: React.FC<HeaderProps> = ({ onMenuClick }) => {
     const handleClickOutside = (e: MouseEvent) => {
       if (searchRef.current && !searchRef.current.contains(e.target as Node)) {
         setDropdownOpen(false);
+      }
+      if (userDropdownRef.current && !userDropdownRef.current.contains(e.target as Node)) {
+        setUserDropdownOpen(false);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
@@ -220,7 +224,7 @@ export const Header: React.FC<HeaderProps> = ({ onMenuClick }) => {
         </button>
 
         {/* Retailer Profile Pill */}
-        <div className="relative shrink-0">
+        <div ref={userDropdownRef} className="relative shrink-0">
           <button
             onClick={() => setUserDropdownOpen(!userDropdownOpen)}
             className="flex shrink-0 items-center gap-2 rounded-full p-1 md:pr-2 hover:bg-[#EADDD0]/50 transition-colors"
