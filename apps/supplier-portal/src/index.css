@@ -1,0 +1,107 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+:root {
+  --color-floral-white: #F6F2EA;
+  --color-almond-cream: #EADDD0;
+  --color-taupe-grey: #837A72;
+  --color-pitch-black: #1B1713;
+  --color-dark-coffee: #3E2B22;
+  --color-dusty-olive: #747E67;
+  --color-celadon: #A9D1AB;
+
+  --theme-bg: #F6F2EA;
+  --theme-surface: #FFFFFF;
+  --theme-surface-alt: #EADDD0;
+  --theme-text: #1B1713;
+  --theme-text-muted: #837A72;
+  --theme-primary: #747E67;
+  --theme-primary-hover: #5E6752;
+  --theme-dark: #3E2B22;
+  --theme-dark-hover: #2B1D16;
+  --theme-border: #DCD3C7;
+  --theme-highlight: #A9D1AB;
+}
+
+body {
+  background-color: var(--color-floral-white);
+  color: var(--color-pitch-black);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Custom Palette Utility Classes */
+.bg-floral-white {
+  background-color: #F6F2EA;
+}
+
+.bg-almond-cream {
+  background-color: #EADDD0;
+}
+
+.bg-pitch-black {
+  background-color: #1B1713;
+}
+
+.bg-dark-coffee {
+  background-color: #3E2B22;
+}
+
+.bg-dusty-olive {
+  background-color: #747E67;
+}
+
+.bg-celadon {
+  background-color: #A9D1AB;
+}
+
+.text-pitch-black {
+  color: #1B1713;
+}
+
+.text-dark-coffee {
+  color: #3E2B22;
+}
+
+.text-dusty-olive {
+  color: #747E67;
+}
+
+.text-taupe-grey {
+  color: #837A72;
+}
+
+.border-almond-cream {
+  border-color: #EADDD0;
+}
+
+.border-taupe-grey {
+  border-color: #837A72;
+}
+
+.border-palette {
+  border-color: #DDD4C8;
+}
+
+.btn-primary {
+  background-color: #747E67;
+  color: #FFFFFF;
+}
+
+.btn-primary:hover {
+  background-color: #5E6752;
+}
+
+.btn-dark {
+  background-color: #3E2B22;
+  color: #FFFFFF;
+}
+
+.btn-dark:hover {
+  background-color: #2B1D16;
+}
