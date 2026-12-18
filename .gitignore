@@ -49,3 +49,15 @@ Thumbs.db
 .vscode/
 *.swp
 *.swo
+
+# TraceChain backend generated files
+apps/backend/generated/
+apps/backend/prisma.config.js
+apps/backend/prisma.config.d.ts
+apps/backend/prisma.config.js.map
+apps/backend/prisma.config.d.ts.map
+
+# TypeScript build artifacts inside source folders
+apps/backend/src/**/*.js
+apps/backend/src/**/*.d.ts
+apps/backend/src/**/*.map
