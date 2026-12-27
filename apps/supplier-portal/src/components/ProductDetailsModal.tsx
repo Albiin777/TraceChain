@@ -1,5 +1,14 @@
 import React, { useState } from 'react';
-import type { PortalEvent, PortalProduct, PortalTransaction, PortalUser, RoleName } from '../types';
+import type {
+  AttributeDataType,
+  PortalEvent,
+  PortalProduct,
+  PortalTransaction,
+  PortalUser,
+  RoleName,
+} from '../types';
+import { USE_MOCK } from '../services/apiClient';
+import { batchService } from '../services/batchService';
 import { portalService } from '../services/portalService';
 import { formatProductStatus, formatRoleLabel, shortUuid } from '../utils/formatters';
 import { EventTimeline } from './EventTimeline';
@@ -16,6 +25,8 @@ import {
   Thermometer,
   Package,
   AlertTriangle,
+  Plus,
+  SlidersHorizontal,
 } from 'lucide-react';
 
 interface ProductDetailsModalProps {
@@ -27,6 +38,7 @@ interface ProductDetailsModalProps {
   onClose: () => void;
   onOpenQR: (product: PortalProduct) => void;
   onInspectTx: (tx: PortalTransaction) => void;
+  onProductUpdated?: () => void;
 }
 
 export const ProductDetailsModal: React.FC<ProductDetailsModalProps> = ({
@@ -38,6 +50,7 @@ export const ProductDetailsModal: React.FC<ProductDetailsModalProps> = ({
   onClose,
   onOpenQR,
   onInspectTx,
+  onProductUpdated,
 }) => {
   const [activeTab, setActiveTab] = useState<
     'overview' | 'manufacturing' | 'ledger_telemetry' | 'ingredients' | 'timeline'
@@ -50,6 +63,79 @@ export const ProductDetailsModal: React.FC<ProductDetailsModalProps> = ({
     currentUser?.facilityLocation || product.manufacturingDetails.location
   );
   const [qtySavedMsg, setQtySavedMsg] = useState<string | null>(null);
+  const [showInlinePropForm, setShowInlinePropForm] = useState(false);
+  const [inlineProp, setInlineProp] = useState<{
+    name: string;
+    dataType: AttributeDataType;
+    value: string;
+    unit: string;
+    description: string;
+    submitForPromotion: boolean;
+  }>({
+    name: '',
+    dataType: 'TEXT',
+    value: '',
+    unit: '',
+    description: '',
+    submitForPromotion: false,
+  });
+  const [inlinePropError, setInlinePropError] = useState<string | null>(null);
+  const [savingInlineProp, setSavingInlineProp] = useState(false);
+
+  const canAddCustomProperty =
+    !USE_MOCK &&
+    !!currentUser &&
+    (currentUser.role === 'ADMIN' ||
+      (currentUser.role === 'MANUFACTURER' && currentUser.userId === product.createdBy));
+
+  const handleSaveInlineCustomProperty = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setInlinePropError(null);
+    if (!inlineProp.name.trim()) {
+      setInlinePropError('Property name is required.');
+      return;
+    }
+    let val: string | number | boolean = inlineProp.value.trim();
+    if (inlineProp.dataType === 'NUMBER') {
+      const n = Number(inlineProp.value);
+      if (inlineProp.value.trim() === '' || !Number.isFinite(n)) {
+        setInlinePropError('Enter a valid numeric value.');
+        return;
+      }
+      val = n;
+    } else if (inlineProp.dataType === 'BOOLEAN') {
+      val = inlineProp.value === 'true';
+    } else if (!val) {
+      setInlinePropError('Property value is required.');
+      return;
+    }
+
+    setSavingInlineProp(true);
+    try {
+      await batchService.addCustomProperty(product.productId, {
+        name: inlineProp.name.trim(),
+        dataType: inlineProp.dataType,
+        value: val,
+        unit: inlineProp.unit.trim() || undefined,
+        description: inlineProp.description.trim() || undefined,
+        submitForPromotion: inlineProp.submitForPromotion,
+      });
+      setInlineProp({
+        name: '',
+        dataType: 'TEXT',
+        value: '',
+        unit: '',
+        description: '',
+        submitForPromotion: false,
+      });
+      setShowInlinePropForm(false);
+      onProductUpdated?.();
+    } catch (err) {
+      setInlinePropError(err instanceof Error ? err.message : 'Failed to add custom property.');
+    } finally {
+      setSavingInlineProp(false);
+    }
+  };
 
   const canAdjustQuantity =
     !!currentUser &&
@@ -117,11 +203,18 @@ export const ProductDetailsModal: React.FC<ProductDetailsModalProps> = ({
                   className="text-xs font-mono px-2 py-0.5 bg-[#EADDD0] text-[#3E2B22] rounded"
                   title={product.productId}
                 >
-                  {shortUuid(product.productId)}
+                  {product.publicProductId || shortUuid(product.productId)}
                 </span>
+                {product.trackingMode && (
+                  <span className="text-[10px] font-mono px-2 py-0.5 bg-[#747E67] text-white rounded">
+                    {product.trackingMode}
+                  </span>
+                )}
               </div>
               <p className="text-xs text-[#837A72] mt-0.5">
-                Category: {product.category || 'General'} · Batch #{product.manufacturingDetails.batchNumber}
+                {product.category || 'General'}
+                {product.subcategory ? ` / ${product.subcategory}` : ''} · Batch #
+                {product.batchNumber || product.manufacturingDetails.batchNumber}
               </p>
             </div>
           </div>
@@ -252,34 +345,322 @@ export const ProductDetailsModal: React.FC<ProductDetailsModalProps> = ({
 
               <div className="bg-[#FFFFFF] border border-[#DDD4C8] rounded-lg grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-x divide-[#EADDD0]">
                 <div className="p-3.5 space-y-1">
-                  <span className="text-[#837A72] text-[11px]">Internal SKU</span>
-                  <p className="font-mono font-medium text-[#1B1713]">{product.sku || '—'}</p>
+                  <span className="text-[#837A72] text-[11px]">QR & Product Identifiers</span>
+                  <p className="font-mono font-semibold text-[#1B1713]">
+                    {product.publicProductId || shortUuid(product.productId)}
+                  </p>
+                  <p className="font-mono text-[10px] text-[#837A72] break-all">{product.productId}</p>
                 </div>
                 <div className="p-3.5 space-y-1">
-                  <span className="text-[#837A72] text-[11px]">Product Category</span>
-                  <p className="font-medium text-[#1B1713]">{product.category || 'General'}</p>
+                  <span className="text-[#837A72] text-[11px]">Category & Subcategory</span>
+                  <p className="font-medium text-[#1B1713]">
+                    {product.category || 'General'}
+                    {product.subcategory ? ` → ${product.subcategory}` : ''}
+                  </p>
                 </div>
                 <div className="p-3.5 space-y-1">
-                  <span className="text-[#837A72] text-[11px]">Unit Price</span>
+                  <span className="text-[#837A72] text-[11px]">Manufacturer Base Price</span>
                   <p className="font-mono font-medium text-[#1B1713] tabular-nums">
-                    ${product.basePrice?.toFixed(2) || '25.00'} / {product.unit}
+                    ${product.basePrice?.toFixed(2) || '0.00'} / {product.unit}
                   </p>
                 </div>
-                <div className="p-3.5 space-y-1">
-                  <span className="text-[#837A72] text-[11px]">Manufacturing Date</span>
-                  <p className="font-mono text-[#1B1713]">{product.manufacturingDate}</p>
-                </div>
-                <div className="p-3.5 space-y-1">
-                  <span className="text-[#837A72] text-[11px]">Packing Date</span>
-                  <p className="font-mono text-[#1B1713]">
-                    {product.packingDetails?.packingDate || product.manufacturingDate}
-                  </p>
-                </div>
-                <div className="p-3.5 space-y-1">
-                  <span className="text-[#837A72] text-[11px]">Expiry Date</span>
-                  <p className="font-mono text-[#1B1713]">{product.expiryDate || 'N/A'}</p>
-                </div>
+                {product.sku && (
+                  <div className="p-3.5 space-y-1">
+                    <span className="text-[#837A72] text-[11px]">Internal SKU</span>
+                    <p className="font-mono font-medium text-[#1B1713]">{product.sku}</p>
+                  </div>
+                )}
+                {product.brand && (
+                  <div className="p-3.5 space-y-1">
+                    <span className="text-[#837A72] text-[11px]">Brand</span>
+                    <p className="font-medium text-[#1B1713]">{product.brand}</p>
+                  </div>
+                )}
+                {product.countryOfOrigin && (
+                  <div className="p-3.5 space-y-1">
+                    <span className="text-[#837A72] text-[11px]">Country of Origin</span>
+                    <p className="font-medium text-[#1B1713]">{product.countryOfOrigin}</p>
+                  </div>
+                )}
+                {product.manufacturingDate && (
+                  <div className="p-3.5 space-y-1">
+                    <span className="text-[#837A72] text-[11px]">Manufacturing Date</span>
+                    <p className="font-mono text-[#1B1713]">{product.manufacturingDate}</p>
+                  </div>
+                )}
+                {product.expiryDate && (
+                  <div className="p-3.5 space-y-1">
+                    <span className="text-[#837A72] text-[11px]">Expiry Date</span>
+                    <p className="font-mono text-[#1B1713]">{product.expiryDate}</p>
+                  </div>
+                )}
+                {product.productType && (
+                  <div className="p-3.5 space-y-1">
+                    <span className="text-[#837A72] text-[11px]">Catalogue ProductType</span>
+                    <p className="font-mono text-[#1B1713]">
+                      {product.productType.publicTypeId} (v{product.attributeVersion || product.productType.attributeVersion || 1})
+                    </p>
+                  </div>
+                )}
               </div>
+
+              {/* Individual Physical Unit Identity */}
+              {product.productUnit && (
+                <div className="p-4 bg-[#F6F2EA]/60 border border-[#DDD4C8] rounded-lg space-y-2">
+                  <div className="font-semibold text-[#1B1713]">Individual Physical Unit Identity</div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div>
+                      <span className="text-[10px] text-[#837A72] block">Public Unit ID</span>
+                      <span className="font-mono font-semibold text-[#1B1713]">{product.productUnit.publicUnitId}</span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-[#837A72] block">Serial Number</span>
+                      <span className="font-mono font-semibold text-[#1B1713]">{product.productUnit.serialNumber}</span>
+                    </div>
+                    {product.productUnit.imei && (
+                      <div>
+                        <span className="text-[10px] text-[#837A72] block">IMEI</span>
+                        <span className="font-mono text-[#1B1713]">{product.productUnit.imei}</span>
+                      </div>
+                    )}
+                    {product.productUnit.warrantyInfo?.warrantyMonths !== undefined && (
+                      <div>
+                        <span className="text-[10px] text-[#837A72] block">Warranty</span>
+                        <span className="font-mono text-[#1B1713]">
+                          {product.productUnit.warrantyInfo.warrantyMonths} months
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Hybrid Batch Tracked Units */}
+              {product.batch?.units && product.batch.units.length > 0 && (
+                <div className="p-4 bg-[#FFFFFF] border border-[#DDD4C8] rounded-lg space-y-2">
+                  <div className="font-semibold text-[#1B1713]">
+                    Tracked Units in Hybrid Batch ({product.batch.units.length})
+                  </div>
+                  <div className="max-h-44 overflow-y-auto divide-y divide-[#EADDD0] border border-[#EADDD0] rounded">
+                    {product.batch.units.map((u) => (
+                      <div key={u.unitId} className="px-3 py-2 flex items-center justify-between text-xs">
+                        <div>
+                          <span className="font-mono font-semibold text-[#1B1713]">{u.publicUnitId}</span>
+                          <span className="text-[#837A72] ml-2 font-mono">S/N: {u.serialNumber}</span>
+                        </div>
+                        <span className="px-2 py-0.5 rounded bg-[#F6F2EA] text-[10px] font-mono text-[#3E2B22]">
+                          {u.status}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Category-Specific Attributes */}
+              {product.attributes && Object.keys(product.attributes).length > 0 && (
+                <div className="p-4 bg-[#FFFFFF] border border-[#DDD4C8] rounded-lg space-y-2.5">
+                  <div className="flex items-center gap-1.5 font-semibold text-[#1B1713]">
+                    <SlidersHorizontal className="w-3.5 h-3.5 text-[#747E67]" />
+                    <span>Category-Specific Attributes</span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {Object.entries(product.attributes).map(([key, entry]) => (
+                      <div key={key} className="p-2.5 rounded bg-[#F6F2EA]/60 border border-[#EADDD0]">
+                        <span className="text-[10px] uppercase tracking-wide text-[#837A72] block">
+                          {key.replace(/([A-Z])/g, ' $1').replace(/_/g, ' ')}
+                        </span>
+                        <span className="font-medium text-[#1B1713]">
+                          {typeof entry.value === 'boolean'
+                            ? entry.value
+                              ? 'Yes'
+                              : 'No'
+                            : String(entry.value)}
+                          {entry.unit ? ` ${entry.unit}` : ''}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Manufacturer-Defined Custom Properties */}
+              {((product.customProperties && product.customProperties.length > 0) ||
+                canAddCustomProperty) && (
+                <div className="p-4 bg-[#FFFFFF] border border-[#DDD4C8] rounded-lg space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-[#1B1713]">
+                      Custom Properties ({product.customProperties?.length || 0})
+                    </span>
+                    {canAddCustomProperty && (
+                      <button
+                        type="button"
+                        onClick={() => setShowInlinePropForm((v) => !v)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium border border-[#747E67] text-[#747E67] hover:bg-[#F6F2EA]"
+                      >
+                        <Plus className="w-3 h-3" />
+                        Add New Property
+                      </button>
+                    )}
+                  </div>
+
+                  {showInlinePropForm && (
+                    <form
+                      onSubmit={handleSaveInlineCustomProperty}
+                      className="p-3 rounded-lg bg-[#F6F2EA]/70 border border-[#DDD4C8] space-y-2"
+                    >
+                      {inlinePropError && (
+                        <div className="text-[11px] text-red-700 font-medium">{inlinePropError}</div>
+                      )}
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <input
+                          type="text"
+                          placeholder="Property name *"
+                          value={inlineProp.name}
+                          onChange={(e) => setInlineProp({ ...inlineProp, name: e.target.value })}
+                          className="border border-[#DDD4C8] bg-white rounded p-1.5 text-xs"
+                        />
+                        <select
+                          value={inlineProp.dataType}
+                          onChange={(e) =>
+                            setInlineProp({
+                              ...inlineProp,
+                              dataType: e.target.value as AttributeDataType,
+                              value: e.target.value === 'BOOLEAN' ? 'true' : '',
+                            })
+                          }
+                          className="border border-[#DDD4C8] bg-white rounded p-1.5 text-xs"
+                        >
+                          <option value="TEXT">Text</option>
+                          <option value="NUMBER">Number</option>
+                          <option value="BOOLEAN">Boolean</option>
+                          <option value="DATE">Date</option>
+                        </select>
+                        <input
+                          type="text"
+                          placeholder="Unit (optional)"
+                          value={inlineProp.unit}
+                          onChange={(e) => setInlineProp({ ...inlineProp, unit: e.target.value })}
+                          className="border border-[#DDD4C8] bg-white rounded p-1.5 text-xs"
+                        />
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {inlineProp.dataType === 'BOOLEAN' ? (
+                          <select
+                            value={inlineProp.value || 'true'}
+                            onChange={(e) => setInlineProp({ ...inlineProp, value: e.target.value })}
+                            className="border border-[#DDD4C8] bg-white rounded p-1.5 text-xs"
+                          >
+                            <option value="true">True</option>
+                            <option value="false">False</option>
+                          </select>
+                        ) : (
+                          <input
+                            type={
+                              inlineProp.dataType === 'NUMBER'
+                                ? 'number'
+                                : inlineProp.dataType === 'DATE'
+                                ? 'date'
+                                : 'text'
+                            }
+                            step="any"
+                            placeholder="Value *"
+                            value={inlineProp.value}
+                            onChange={(e) => setInlineProp({ ...inlineProp, value: e.target.value })}
+                            className="border border-[#DDD4C8] bg-white rounded p-1.5 text-xs"
+                          />
+                        )}
+                        <input
+                          type="text"
+                          placeholder="Description (optional)"
+                          value={inlineProp.description}
+                          onChange={(e) =>
+                            setInlineProp({ ...inlineProp, description: e.target.value })
+                          }
+                          className="border border-[#DDD4C8] bg-white rounded p-1.5 text-xs"
+                        />
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <label className="flex items-center gap-1.5 text-[11px] text-[#3E2B22]">
+                          <input
+                            type="checkbox"
+                            checked={inlineProp.submitForPromotion}
+                            onChange={(e) =>
+                              setInlineProp({
+                                ...inlineProp,
+                                submitForPromotion: e.target.checked,
+                              })
+                            }
+                          />
+                          Submit for template promotion
+                        </label>
+                        <button
+                          type="submit"
+                          disabled={savingInlineProp}
+                          className="px-3 py-1 rounded bg-[#747E67] text-white text-xs font-semibold hover:bg-[#5E6752] disabled:opacity-50"
+                        >
+                          {savingInlineProp ? 'Saving...' : 'Save Property'}
+                        </button>
+                      </div>
+                    </form>
+                  )}
+
+                  {product.customProperties && product.customProperties.length > 0 ? (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {product.customProperties.map((cp) => (
+                        <div
+                          key={cp.propertyId || cp.key}
+                          className="p-2.5 rounded border border-[#EADDD0] bg-[#F6F2EA]/40"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-[#1B1713]">{cp.name}</span>
+                            <span className="px-1.5 py-0.5 text-[10px] font-mono rounded bg-[#EADDD0] text-[#3E2B22]">
+                              {cp.dataType}
+                            </span>
+                          </div>
+                          <div className="font-mono text-[#1B1713] mt-0.5">
+                            {String(cp.value)}
+                            {cp.unit ? ` ${cp.unit}` : ''}
+                          </div>
+                          {cp.description && (
+                            <p className="text-[11px] text-[#837A72] mt-0.5">{cp.description}</p>
+                          )}
+                          {cp.promotionStatus && cp.promotionStatus !== 'NONE' && (
+                            <span className="inline-block mt-1 px-1.5 py-0.5 text-[10px] rounded bg-amber-100 text-amber-800">
+                              Promotion: {cp.promotionStatus}
+                            </span>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-[#837A72]">No custom properties added yet.</p>
+                  )}
+                </div>
+              )}
+
+              {/* Independent Manufacturing Conditions Snapshot */}
+              {product.manufacturingConditions &&
+                Object.keys(product.manufacturingConditions).length > 0 && (
+                  <div className="p-4 bg-[#F6F2EA]/60 border border-[#DDD4C8] rounded-lg space-y-2.5">
+                    <div className="flex items-center gap-1.5 font-semibold text-[#1B1713]">
+                      <Thermometer className="w-3.5 h-3.5 text-[#747E67]" />
+                      <span>Manufacturing & Handling Conditions Snapshot</span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {Object.entries(product.manufacturingConditions).map(([k, v]) => (
+                        <div key={k} className="p-2 rounded bg-white border border-[#EADDD0]">
+                          <span className="text-[10px] uppercase tracking-wide text-[#837A72] block">
+                            {k.replace(/([A-Z])/g, ' $1')}
+                          </span>
+                          <span className="font-medium text-[#1B1713]">
+                            {typeof v === 'boolean' ? (v ? 'Yes' : 'No') : String(v)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
               {product.additionalInfo && (
                 <div className="p-3 bg-[#FFFFFF] border border-[#DDD4C8] rounded-lg">

@@ -160,8 +160,8 @@ export const NewSale: React.FC = () => {
         r.productId.toLowerCase().includes(productSearch.toLowerCase())
     )
     .sort((a, b) => {
-      const expA = a.product.expiryDate;
-      const expB = b.product.expiryDate;
+      const expA = a.product.expiryDate || '9999-12-31';
+      const expB = b.product.expiryDate || '9999-12-31';
       if (expA !== expB) return expA.localeCompare(expB);
       return a.product.createdAt.localeCompare(b.product.createdAt);
     });

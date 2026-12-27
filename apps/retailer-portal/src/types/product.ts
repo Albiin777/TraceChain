@@ -6,8 +6,8 @@ export interface Product {
   description?: string;
   category?: string;
   sku?: string;
-  manufacturingDate: string;
-  expiryDate: string;
+  manufacturingDate?: string;
+  expiryDate?: string;
   quantityOriginal: number;
   basePrice: number;
   unit: string;

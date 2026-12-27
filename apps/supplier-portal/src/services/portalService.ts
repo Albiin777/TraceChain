@@ -1000,7 +1000,7 @@ class PortalService {
     this.saveQrCodes([qrCodeRecord, ...this.getQrCodes().filter((q) => q.productId !== productId)]);
 
     const manufacturingDetails = options?.manufacturingDetails || {
-      date: input.manufacturingDate,
+      date: input.manufacturingDate || nowIso.slice(0, 10),
       time: new Date().toTimeString().slice(0, 5),
       location: activeUser.facilityLocation || 'Registered Manufacturing Facility',
       facilityName: activeUser.organization || 'Certified Manufacturing Facility',
@@ -1012,7 +1012,7 @@ class PortalService {
     };
 
     const packingDetails = options?.packingDetails || {
-      packingDate: input.manufacturingDate,
+      packingDate: input.manufacturingDate || nowIso.slice(0, 10),
       packagingType: 'Tamper-Evident Sealed Batch Unit',
       packingLocation: manufacturingDetails.location,
     };

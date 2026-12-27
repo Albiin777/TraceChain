@@ -8,14 +8,20 @@ export function isValidIsoDate(value?: string): boolean {
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().startsWith(value);
 }
 
-export function validateBatchRegistration(input: Pick<RegisterBatchInput, 'manufacturingDate' | 'expiryDate' | 'quantity'>): string | null {
-  if (!isValidIsoDate(input.manufacturingDate)) {
+export function validateBatchRegistration(
+  input: Pick<RegisterBatchInput, 'manufacturingDate' | 'expiryDate' | 'quantity'>,
+  options?: { requireExpiry?: boolean }
+): string | null {
+  if (input.manufacturingDate && !isValidIsoDate(input.manufacturingDate)) {
     return 'Manufacturing date must be in yyyy-mm-dd format.';
   }
-  if (!isValidIsoDate(input.expiryDate)) {
-    return 'Expiry date is required and must be in yyyy-mm-dd format.';
+  if (options?.requireExpiry && !input.expiryDate) {
+    return 'Expiry date is required for the selected product category.';
   }
-  if (input.expiryDate < input.manufacturingDate) {
+  if (input.expiryDate && !isValidIsoDate(input.expiryDate)) {
+    return 'Expiry date must be in yyyy-mm-dd format.';
+  }
+  if (input.manufacturingDate && input.expiryDate && input.expiryDate < input.manufacturingDate) {
     return 'Expiry date must be on or after the manufacturing date.';
   }
   if (!Number.isFinite(input.quantity) || input.quantity <= 0) {

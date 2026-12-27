@@ -121,8 +121,8 @@ export const Reports: React.FC = () => {
       rows = inventoryRows.map((r) => [
         r.productId,
         `"${r.product.name}"`,
-        r.product.manufacturingDate,
-        r.product.expiryDate,
+        r.product.manufacturingDate || '',
+        r.product.expiryDate || 'N/A',
         daysToExpiry(r.product.expiryDate),
         `${Math.round(r.remainingLife * 100)}%`,
         r.quantity,

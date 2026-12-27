@@ -1,5 +1,5 @@
-export const USE_MOCK = import.meta.env.VITE_USE_MOCK !== 'false';
-export const API_BASE_URL = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
+export const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true';
+export const API_BASE_URL = (import.meta.env.VITE_API_URL || 'http://localhost:5000').replace(/\/$/, '');
 
 const TOKEN_STORAGE_KEY = 'tracechain_token';
 

@@ -61,3 +61,6 @@ apps/backend/prisma.config.d.ts.map
 apps/backend/src/**/*.js
 apps/backend/src/**/*.d.ts
 apps/backend/src/**/*.map
+
+# Local compiled Fabric chaincode binary
+/chaincode/tracechain/tracechain

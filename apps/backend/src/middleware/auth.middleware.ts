@@ -48,3 +48,30 @@ export const authenticateToken = (
         });
     }
 };
+
+export const optionalAuthenticateToken = (
+    req: Request,
+    res: Response,
+    next: NextFunction
+) => {
+    const authHeader = req.headers.authorization;
+    const token = authHeader && authHeader.split(" ")[1];
+
+    if (!token) {
+        return next();
+    }
+
+    try {
+        const secret = process.env.JWT_SECRET;
+        if (!secret) {
+            throw new Error("JWT_SECRET is missing");
+        }
+        const decoded = jwt.verify(token, secret) as JwtPayload;
+        req.user = decoded;
+        return next();
+    } catch {
+        return res.status(403).json({
+            message: "Invalid or expired token"
+        });
+    }
+};

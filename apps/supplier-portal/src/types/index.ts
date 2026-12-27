@@ -46,15 +46,24 @@ export interface User {
 
 export interface Product {
   productId: string;
+  publicProductId?: string;
   name: string;
   description?: string;
   category?: string;
+  subcategory?: string;
   sku?: string;
-  manufacturingDate: string; // yyyy-mm-dd
-  expiryDate: string; // yyyy-mm-dd
+  brand?: string;
+  manufacturerName?: string;
+  countryOfOrigin?: string;
+  batchNumber?: string;
+  imageUrl?: string;
+  manufacturingDate?: string; // yyyy-mm-dd (optional for some categories)
+  expiryDate?: string; // yyyy-mm-dd (optional for non-perishables)
   quantityOriginal: number;
   basePrice: number;
   unit: string;
+  attributes?: Record<string, { value: string | number | boolean; dataType: string; unit?: string }>;
+  manufacturingConditions?: Record<string, string | number | boolean>;
   status: ProductStatus;
   createdBy: string; // UUID userId
   currentOwnerId?: string; // UUID userId

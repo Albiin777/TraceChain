@@ -57,14 +57,16 @@ export function addDaysISO(days: number, baseDate: string = getTodayISO()): stri
   return `${y}-${m}-${d}`;
 }
 
-export function isExpired(expiryDate: string, today: string = getTodayISO()): boolean {
+export function isExpired(expiryDate?: string, today: string = getTodayISO()): boolean {
+  if (!expiryDate) return false;
   const expMs = toUtcMs(expiryDate);
   const todayMs = toUtcMs(today);
   if (Number.isNaN(expMs) || Number.isNaN(todayMs)) return false;
   return expMs < todayMs;
 }
 
-export function daysToExpiry(expiryDate: string, today: string = getTodayISO()): number {
+export function daysToExpiry(expiryDate?: string, today: string = getTodayISO()): number {
+  if (!expiryDate) return 0;
   const expMs = toUtcMs(expiryDate);
   const todayMs = toUtcMs(today);
   if (Number.isNaN(expMs) || Number.isNaN(todayMs)) return 0;
@@ -72,7 +74,8 @@ export function daysToExpiry(expiryDate: string, today: string = getTodayISO()):
   return Math.ceil((expMs - todayMs) / MS_PER_DAY);
 }
 
-export function formatDate(dateStr: string): string {
+export function formatDate(dateStr?: string): string {
+  if (!dateStr) return '—';
   const parts = parseDateParts(dateStr);
   if (!parts) return dateStr || '—';
   const monthLabel = SHORT_MONTHS[parts.month - 1] || 'Jan';

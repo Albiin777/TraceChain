@@ -25,10 +25,13 @@ function parseDateMs(dateStr: string): number {
  * remainingLife r = (expiryDate - today) / (expiryDate - manufacturingDate), clamped 0..1
  */
 export function calculateRemainingLife(
-  manufacturingDate: string,
-  expiryDate: string,
+  manufacturingDate?: string,
+  expiryDate?: string,
   today: string = getTodayISO()
 ): number {
+  if (!expiryDate || !manufacturingDate) {
+    return 1;
+  }
   if (isExpired(expiryDate, today)) {
     return 0;
   }
@@ -97,7 +100,9 @@ export function evaluatePricing(
   slabs: PricingSlab[] = DEFAULT_FALLBACK_SLABS,
   today: string = getTodayISO()
 ): EvaluatedPricing {
-  const expired = isExpired(product.expiryDate, today) || product.status === 'EXPIRED';
+  const expired = product.expiryDate
+    ? isExpired(product.expiryDate, today) || product.status === 'EXPIRED'
+    : product.status === 'EXPIRED';
   if (expired) {
     return {
       remainingLife: 0,
@@ -105,6 +110,16 @@ export function evaluatePricing(
       discountPercent: 0,
       currentPrice: round2(product.basePrice),
       expired: true,
+    };
+  }
+
+  if (!product.expiryDate) {
+    return {
+      remainingLife: 1,
+      pricingStatus: 'Standard',
+      discountPercent: 0,
+      currentPrice: round2(product.basePrice),
+      expired: false,
     };
   }
 
@@ -183,13 +198,13 @@ export function allocateFefoInventory(
     .filter(
       (r) =>
         r.quantity > 0 &&
-        !isExpired(r.product.expiryDate, today) &&
+        !(r.product.expiryDate && isExpired(r.product.expiryDate, today)) &&
         r.product.status !== 'EXPIRED' &&
         r.pricingStatus !== 'EXPIRED'
     )
     .sort((a, b) => {
-      const expA = parseDateMs(a.product.expiryDate);
-      const expB = parseDateMs(b.product.expiryDate);
+      const expA = a.product.expiryDate ? parseDateMs(a.product.expiryDate) : Number.POSITIVE_INFINITY;
+      const expB = b.product.expiryDate ? parseDateMs(b.product.expiryDate) : Number.POSITIVE_INFINITY;
       if (expA !== expB) return expA - expB;
       return new Date(a.product.createdAt).getTime() - new Date(b.product.createdAt).getTime();
     });

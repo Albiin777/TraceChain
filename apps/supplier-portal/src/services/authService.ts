@@ -28,13 +28,38 @@ export const authService = {
     }
 
     if (!USE_MOCK) {
-      const response = await apiClient.post<AuthLoginResponse>('/api/v1/auth/login', {
+      const response = await apiClient.post<{
+        token: string;
+        user: {
+          userId: string;
+          name: string;
+          email: string;
+          role: PortalUser['role'];
+          organization?: string | null;
+          status?: string;
+        };
+      }>('/api/auth/login', {
         email: cleanEmail,
         password: cleanPass,
       });
+
+      const normalizedUser: PortalUser = {
+        userId: response.user.userId,
+        name: response.user.name,
+        email: response.user.email,
+        role: response.user.role,
+        organization: response.user.organization || response.user.name,
+        status: response.user.status || 'ACTIVE',
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        organizationId: response.user.userId,
+        approvalStatus: response.user.status === 'SUSPENDED' ? 'suspended' : 'approved',
+        facilityLocation: response.user.organization || 'Registered Facility',
+      };
+
       setStoredToken(response.token);
-      portalService.setCurrentUser(response.user);
-      return response;
+      portalService.setCurrentUser(normalizedUser);
+      return { token: response.token, user: normalizedUser };
     }
 
     const users = portalService.getRegisteredUsers();

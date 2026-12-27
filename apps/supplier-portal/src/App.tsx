@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import type {
   AppNotification,
   Organization,
@@ -15,7 +15,9 @@ import type {
   Shipment,
 } from './types';
 import { useAuth } from './context/AuthContext';
+import { USE_MOCK } from './services/apiClient';
 import { authService } from './services/authService';
+import { batchService } from './services/batchService';
 import { portalService } from './services/portalService';
 import { Navbar } from './components/Navbar';
 import { RoleGuard } from './components/RoleGuard';
@@ -57,10 +59,45 @@ export default function App() {
   const [selectedProductDetails, setSelectedProductDetails] = useState<PortalProduct | null>(null);
   const [showQRScanner, setShowQRScanner] = useState<boolean>(false);
 
-  // Subscribe to service state changes
+  const refreshBackendProducts = useCallback(async () => {
+    if (USE_MOCK || !user) return;
+    try {
+      const list = await batchService.listProducts();
+      setProducts(list);
+    } catch (err) {
+      console.error('Failed to load products from backend:', err);
+    }
+  }, [user]);
+
+  const handleOpenProductDetails = useCallback(async (prod: PortalProduct) => {
+    setSelectedProductDetails(prod);
+    if (!USE_MOCK) {
+      try {
+        const fresh = await batchService.getBatch(prod.productId);
+        if (fresh.portalProduct) {
+          setSelectedProductDetails(fresh.portalProduct);
+          setProducts((prev) =>
+            prev.map((p) => (p.productId === fresh.portalProduct!.productId ? fresh.portalProduct! : p))
+          );
+        }
+      } catch (err) {
+        console.error('Failed to refresh product details:', err);
+      }
+    }
+  }, []);
+
+  // Subscribe to service state changes & fetch backend products when !USE_MOCK
+  useEffect(() => {
+    if (!USE_MOCK && user) {
+      void refreshBackendProducts();
+    }
+  }, [user, refreshBackendProducts]);
+
   useEffect(() => {
     const unsubscribe = portalService.subscribe(() => {
-      setProducts(portalService.getProducts());
+      if (USE_MOCK) {
+        setProducts(portalService.getProducts());
+      }
       setShipments(portalService.getShipments());
       setEvents(portalService.getEvents());
       setTransactions(portalService.getTransactions());
@@ -174,10 +211,11 @@ export default function App() {
             transactions={transactions}
             events={events}
             onOpenQR={(prod) => setSelectedQRProduct(prod)}
-            onOpenProductDetails={(prod) => setSelectedProductDetails(prod)}
+            onOpenProductDetails={(prod) => void handleOpenProductDetails(prod)}
             onInspectTx={(tx) => setSelectedTx(tx)}
             onSeedData={handleSeedData}
             onClearData={handleClearData}
+            onRefreshProducts={() => void refreshBackendProducts()}
             onNavigateHome={() => setActiveView(defaultHomeView)}
           />
         );
@@ -356,6 +394,12 @@ export default function App() {
             setSelectedQRProduct(p);
           }}
           onInspectTx={(tx) => setSelectedTx(tx)}
+          onProductUpdated={() => {
+            void refreshBackendProducts();
+            if (activeProductDetails) {
+              void handleOpenProductDetails(activeProductDetails);
+            }
+          }}
         />
       )}
     </div>

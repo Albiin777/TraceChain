@@ -45,21 +45,35 @@ export const register = async (req: Request, res: Response) => {
 
         const passwordHash = await bcrypt.hash(password, 10);
 
-        const user = await prisma.user.create({
-            data: {
-                name,
-                email,
-                passwordHash,
-                role,
-                organization
-            },
-            select: {
-                userId: true,
-                name: true,
-                email: true,
-                role: true,
-                organization: true
+        const user = await prisma.$transaction(async (tx) => {
+            const createdUser = await tx.user.create({
+                data: {
+                    name,
+                    email,
+                    passwordHash,
+                    role,
+                    organization
+                },
+                select: {
+                    userId: true,
+                    name: true,
+                    email: true,
+                    role: true,
+                    organization: true
+                }
+            });
+
+            if (role === "RETAILER") {
+                await tx.retailer.create({
+                    data: {
+                        userId: createdUser.userId,
+                        name: organization || name,
+                        contactEmail: email
+                    }
+                });
             }
+
+            return createdUser;
         });
 
         return res.status(201).json({
@@ -134,7 +148,9 @@ export const login = async (req: Request, res: Response) => {
                 userId: user.userId,
                 name: user.name,
                 email: user.email,
-                role: user.role
+                role: user.role,
+                organization: user.organization,
+                status: user.status
             }
         });
 

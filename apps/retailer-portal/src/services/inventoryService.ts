@@ -49,7 +49,9 @@ export async function getInventory(): Promise<InventoryRow[]> {
     rows.push(buildInventoryRow(inv, product, slabs));
   }
 
-  return rows.sort((a, b) => a.product.expiryDate.localeCompare(b.product.expiryDate));
+  return rows.sort((a, b) =>
+    (a.product.expiryDate || '9999-12-31').localeCompare(b.product.expiryDate || '9999-12-31')
+  );
 }
 
 // Maps to POST /api/v1/batches/:productId/events

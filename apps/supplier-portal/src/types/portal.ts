@@ -211,11 +211,146 @@ export interface SalesRecord {
 /**
  * UI-enriched Product extending canonical DB Product.
  */
+export type AttributeDataType = 'TEXT' | 'NUMBER' | 'BOOLEAN' | 'DATE' | 'SELECT';
+
+export interface AttributeDefinition {
+  key: string;
+  name: string;
+  dataType: AttributeDataType;
+  description: string;
+  unit?: string;
+  allowedUnits?: string[];
+  required: boolean;
+  min?: number;
+  max?: number;
+  allowedValues?: string[];
+  subcategoryKeys?: string[];
+  placeholder?: string;
+}
+
+export interface ConditionFieldDefinition {
+  key: string;
+  name: string;
+  dataType: Exclude<AttributeDataType, 'DATE'>;
+  description: string;
+  unit?: string;
+  allowedValues?: string[];
+  placeholder?: string;
+  subcategoryKeys?: string[];
+}
+
+export interface SubcategoryDefinition {
+  key: string;
+  name: string;
+  description: string;
+  supportsExpiry?: boolean;
+  requireExpiry?: boolean;
+  supportsManufacturingDate?: boolean;
+  supportsBatchNumber?: boolean;
+}
+
+export interface CategoryDefinition {
+  key: string;
+  name: string;
+  description: string;
+  supportsExpiry: boolean;
+  requireExpiry: boolean;
+  supportsManufacturingDate: boolean;
+  supportsBatchNumber: boolean;
+  supportsDynamicExpiryPricing: boolean;
+  subcategories: SubcategoryDefinition[];
+  attributes: AttributeDefinition[];
+  conditionFields: ConditionFieldDefinition[];
+}
+
+export interface CustomPropertyItem {
+  propertyId?: string;
+  key: string;
+  name: string;
+  dataType: AttributeDataType;
+  value: string | number | boolean;
+  unit?: string | null;
+  description?: string | null;
+  promotionStatus?: 'NONE' | 'PENDING_REVIEW' | 'APPROVED' | 'REJECTED';
+  submitForPromotion?: boolean;
+}
+
+export interface ManufacturingConditionPresetResponse {
+  exists: boolean;
+  remainingSeconds: number;
+  preset: {
+    presetId: string;
+    category: string;
+    subcategory: string;
+    conditions: Record<string, string | number | boolean>;
+    createdAt: string;
+    updatedAt: string;
+    expiresAt: string;
+  } | null;
+}
+
+export type TrackingMode = 'INDIVIDUAL' | 'BATCH' | 'HYBRID';
+
+export interface ProductTypeItem {
+  productTypeId: string;
+  publicTypeId: string;
+  manufacturerId: string;
+  name: string;
+  brand?: string | null;
+  model?: string | null;
+  sku?: string | null;
+  category: string;
+  subcategory?: string | null;
+  description?: string | null;
+  manufacturerName?: string | null;
+  countryOfOrigin?: string | null;
+  imageUrl?: string | null;
+  defaultAttributes?: Record<string, { value: string | number | boolean; dataType: string; unit?: string }> | null;
+  attributeDefinitions?: AttributeDefinition[] | null;
+  attributeVersion: number;
+  defaultTrackingMode: TrackingMode;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+  _count?: { batches: number; units: number; products: number };
+}
+
+export interface ProductUnitItem {
+  unitId: string;
+  publicUnitId: string;
+  productTypeId: string;
+  batchId?: string | null;
+  serialNumber: string;
+  imei?: string | null;
+  identifiers?: Record<string, string> | null;
+  attributeSnapshot?: Record<string, { value: string | number | boolean; dataType: string; unit?: string }> | null;
+  manufacturingDate?: string | null;
+  warrantyInfo?: { warrantyMonths?: number; startDate?: string; terms?: string } | null;
+  status: ProductStatus;
+  qrCodes?: QrCode[];
+  qrCode?: QrCode | null;
+  qrDataUrl?: string;
+}
+
 export interface PortalProduct extends Product {
+  trackingMode?: TrackingMode;
+  productTypeId?: string;
+  batchId?: string;
+  unitId?: string;
+  attributeVersion?: number;
+  productType?: Partial<ProductTypeItem> | null;
+  batch?: {
+    batchId: string;
+    publicBatchId: string;
+    batchNumber: string;
+    units?: ProductUnitItem[];
+  } | null;
+  productUnit?: ProductUnitItem | null;
   ingredients: string[];
   nutritionalInfo?: NutritionalInfo;
   manufacturingDetails: ManufacturingDetails;
   packingDetails?: PackingDetails;
+  customProperties?: CustomPropertyItem[];
   currentQuantity: number;
   soldQuantity: number;
   wastedQuantity: number;
@@ -348,20 +483,36 @@ export interface AuthLoginResponse {
 export interface RegisterBatchInput {
   name: string;
   category: string;
+  subcategory?: string;
   description?: string;
-  manufacturingDate: string;
-  expiryDate: string;
+  sku?: string;
+  brand?: string;
+  manufacturerName?: string;
+  countryOfOrigin?: string;
+  batchNumber?: string;
+  imageUrl?: string;
+  manufacturingDate?: string;
+  expiryDate?: string;
   quantity: number;
   basePrice: number;
   unit: string;
+  attributes?: Record<string, { value: string | number | boolean; dataType: AttributeDataType; unit?: string }>;
+  manufacturingConditions?: Record<string, string | number | boolean>;
+  customProperties?: CustomPropertyItem[];
 }
 
 export interface RegisterBatchResponse {
   productId: string;
+  publicProductId?: string;
+  batchId?: string;
+  unitId?: string;
+  trackingMode?: TrackingMode;
   redirectUrl: string;
   qrDataUrl: string;
   txStatus: TxStatusName;
   txId: string;
+  product?: PortalProduct;
+  units?: Array<ProductUnitItem & { qrDataUrl?: string }>;
 }
 
 export interface BatchDetailsResponse {

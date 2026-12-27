@@ -7,18 +7,16 @@ import type {
   RegisterBatchResponse,
   Shipment,
 } from '../types';
-import { USE_MOCK } from '../services/apiClient';
 import { authService } from '../services/authService';
 import { batchService } from '../services/batchService';
 import { portalService } from '../services/portalService';
 import { RoleGuard } from '../components/RoleGuard';
+import { UniversalRegisterModal } from '../components/UniversalRegisterModal';
 import {
   formatProductStatus,
   formatRoleLabel,
   shortUuid,
-  toIsoDate,
 } from '../utils/formatters';
-import { validateBatchRegistration } from '../utils/validation';
 import { downloadDataUrlAsPng } from '../utils/qr';
 import {
   QrCode,
@@ -46,12 +44,13 @@ interface ManufacturerDashboardProps {
   onInspectTx: (tx: PortalTransaction) => void;
   onSeedData: () => void;
   onClearData: () => void;
+  onRefreshProducts?: () => void;
   onNavigateHome?: () => void;
 }
 
 interface RegisteredBatchConfirmation extends RegisterBatchResponse {
   name: string;
-  expiryDate: string;
+  expiryDate?: string;
   quantity: number;
   unit: string;
 }
@@ -65,9 +64,12 @@ export const ManufacturerDashboard: React.FC<ManufacturerDashboardProps> = ({
   onOpenProductDetails,
   onSeedData,
   onClearData,
+  onRefreshProducts,
   onNavigateHome,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
+  const [lookupId, setLookupId] = useState('');
+  const [lookupLoading, setLookupLoading] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [showRegisterModal, setShowRegisterModal] = useState(false);
   const [showDispatchModal, setShowDispatchModal] = useState(false);
@@ -76,42 +78,11 @@ export const ManufacturerDashboard: React.FC<ManufacturerDashboardProps> = ({
   const [actionError, setActionError] = useState<string | null>(null);
   const [lastRegisteredBatch, setLastRegisteredBatch] = useState<RegisteredBatchConfirmation | null>(null);
 
-  const todayIso = toIsoDate(0);
-  const defaultExpiryIso = toIsoDate(365);
-
   const supplierUsers = authService
     .getRegisteredUsers()
     .filter((u) => u.role === 'SUPPLIER');
   const defaultSupplierOrg =
     supplierUsers[0]?.organization || 'FreshMart Distribution Hubs Ltd.';
-
-  // New product registration form state (FR2)
-  const [formData, setFormData] = useState({
-    name: '',
-    sku: '',
-    category: 'Pharmaceuticals',
-    description: '',
-    manufacturingDate: todayIso,
-    packingDate: todayIso,
-    packagingType: 'Tamper-Evident Sealed Carton',
-    packingLocation: currentUser.facilityLocation,
-    quantity: '250',
-    unit: 'boxes',
-    basePrice: '28',
-    expiryDate: defaultExpiryIso,
-    ingredientsText: '',
-    ambientTemperature: '20°C',
-    humidity: '40%',
-    facilityName: currentUser.organization || currentUser.name,
-    location: currentUser.facilityLocation,
-    batchNumber: `BAT-${Math.floor(1000 + Math.random() * 9000)}`,
-    qcOfficer: currentUser.name,
-    mfgNotes: '',
-    additionalInfo: '',
-    calories: '',
-    protein: '',
-    carbs: '',
-  });
 
   // Dispatch form state (FR4 / FR5)
   const [dispatchData, setDispatchData] = useState({
@@ -130,9 +101,6 @@ export const ManufacturerDashboard: React.FC<ManufacturerDashboardProps> = ({
     reason: 'Quality control sample / damaged carton',
   });
 
-  const [formError, setFormError] = useState<string | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-
   // Dynamically calculated KPI cards
   const totalRegistered = products.length;
   const totalUnitsProduced = products.reduce((sum, p) => sum + (p.quantityOriginal || 0), 0);
@@ -145,106 +113,39 @@ export const ManufacturerDashboard: React.FC<ManufacturerDashboardProps> = ({
   ).length;
   const pendingTxCount = transactions.filter((t) => t.status === 'PENDING').length;
 
-  const categories = [
-    'all',
-    'Pharmaceuticals',
-    'Food & Beverage',
-    'Electronics & Materials',
-    'Chemicals',
-  ];
+  const categories = ['all', ...Array.from(new Set(products.map((p) => p.category).filter(Boolean) as string[]))];
 
   const filteredProducts = products.filter((p) => {
     const q = searchTerm.toLowerCase();
     const matchesSearch =
       p.name.toLowerCase().includes(q) ||
       p.productId.toLowerCase().includes(q) ||
+      (p.publicProductId || '').toLowerCase().includes(q) ||
       (p.sku || '').toLowerCase().includes(q) ||
       p.manufacturingDetails.batchNumber.toLowerCase().includes(q);
     const matchesCategory = categoryFilter === 'all' || p.category === categoryFilter;
     return matchesSearch && matchesCategory;
   });
 
-  const handleRegisterSubmit = async (e: React.FormEvent) => {
+  const handleManualLookup = async (e: React.FormEvent) => {
     e.preventDefault();
-    setFormError(null);
-
-    if (!formData.name.trim() || !formData.sku.trim() || !formData.batchNumber.trim()) {
-      setFormError('Please fill in required fields: Product Name, SKU, and Batch Number.');
-      return;
-    }
-
-    const parsedQty = Number(formData.quantity);
-    const parsedPrice = Math.max(0.01, parseFloat(formData.basePrice) || 25);
-
-    const validationError = validateBatchRegistration({
-      manufacturingDate: formData.manufacturingDate,
-      expiryDate: formData.expiryDate,
-      quantity: parsedQty,
-    });
-    if (validationError) {
-      setFormError(validationError);
-      return;
-    }
-
-    setIsSubmitting(true);
+    const trimmed = lookupId.trim();
+    if (!trimmed) return;
+    setActionError(null);
+    setLookupLoading(true);
     try {
-      const regResult = await batchService.registerBatch({
-        name: formData.name.trim(),
-        category: formData.category,
-        description: formData.description.trim() || undefined,
-        manufacturingDate: formData.manufacturingDate,
-        expiryDate: formData.expiryDate,
-        quantity: parsedQty,
-        basePrice: parsedPrice,
-        unit: formData.unit,
-      });
-
-      if (USE_MOCK) {
-        const ingredients = formData.ingredientsText
-          .split(',')
-          .map((s) => s.trim())
-          .filter(Boolean);
-
-        portalService.enrichBatchMetadata(regResult.productId, {
-          sku: formData.sku.trim(),
-          ingredients,
-          nutritionalInfo: {
-            calories: formData.calories ? `${formData.calories} kcal` : undefined,
-            protein: formData.protein ? `${formData.protein} g` : undefined,
-            carbohydrates: formData.carbs ? `${formData.carbs} g` : undefined,
-          },
-          packingDetails: {
-            packingDate: formData.packingDate || formData.manufacturingDate,
-            packagingType: formData.packagingType.trim() || 'Standard Sealed Carton',
-            packingLocation: formData.packingLocation.trim() || formData.location,
-          },
-          manufacturingDetails: {
-            date: formData.manufacturingDate,
-            time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-            location: formData.location,
-            facilityName: formData.facilityName,
-            batchNumber: formData.batchNumber,
-            ambientTemperature: formData.ambientTemperature,
-            humidity: formData.humidity,
-            qualityControlOfficer: formData.qcOfficer,
-            notes: formData.mfgNotes,
-          },
-          additionalInfo: formData.additionalInfo,
-        });
+      const res = await batchService.getBatch(trimmed);
+      if (res.portalProduct) {
+        onOpenProductDetails(res.portalProduct);
+      } else {
+        const matched = products.find((p) => p.productId === res.product.productId);
+        if (matched) onOpenProductDetails(matched);
       }
-
-      setLastRegisteredBatch({
-        ...regResult,
-        name: formData.name.trim(),
-        expiryDate: formData.expiryDate,
-        quantity: parsedQty,
-        unit: formData.unit,
-      });
-      setShowRegisterModal(false);
+      setLookupId('');
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Failed to register product.');
+      setActionError(err instanceof Error ? err.message : `Product "${trimmed}" not found.`);
     } finally {
-      setIsSubmitting(false);
+      setLookupLoading(false);
     }
   };
 
@@ -336,10 +237,7 @@ export const ManufacturerDashboard: React.FC<ManufacturerDashboardProps> = ({
               </button>
             )}
             <button
-              onClick={() => {
-                setFormError(null);
-                setShowRegisterModal(true);
-              }}
+              onClick={() => setShowRegisterModal(true)}
               className="flex items-center gap-1.5 py-2 px-4 text-xs font-semibold text-[#FFFFFF] bg-[#747E67] hover:bg-[#5E6752] rounded-md transition-colors cursor-pointer"
             >
               <Plus className="w-4 h-4" />
@@ -387,15 +285,15 @@ export const ManufacturerDashboard: React.FC<ManufacturerDashboardProps> = ({
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
                 <div>
-                  <span className="text-[10px] text-[#837A72] block">Product ID</span>
-                  <span className="font-mono font-bold text-[#1B1713]">
-                    {shortUuid(lastRegisteredBatch.productId)}
+                  <span className="text-[10px] text-[#837A72] block">Public Product ID</span>
+                  <span className="font-mono font-bold text-[#1B1713]" title={lastRegisteredBatch.productId}>
+                    {lastRegisteredBatch.publicProductId || shortUuid(lastRegisteredBatch.productId)}
                   </span>
                 </div>
                 <div>
                   <span className="text-[10px] text-[#837A72] block">Expiry Date</span>
                   <span className="font-mono font-medium text-[#1B1713]">
-                    {lastRegisteredBatch.expiryDate}
+                    {lastRegisteredBatch.expiryDate || 'Not Applicable'}
                   </span>
                 </div>
                 <div>
@@ -430,6 +328,34 @@ export const ManufacturerDashboard: React.FC<ManufacturerDashboardProps> = ({
                   {lastRegisteredBatch.redirectUrl}
                 </span>
               </div>
+
+              {lastRegisteredBatch.units && lastRegisteredBatch.units.length > 0 && (
+                <div className="pt-2 border-t border-[#EADDD0]">
+                  <div className="text-[11px] font-semibold text-[#1B1713] mb-1.5">
+                    Generated Individual Unit QR Identities ({lastRegisteredBatch.units.length})
+                  </div>
+                  <div className="flex flex-wrap gap-2 max-h-28 overflow-y-auto">
+                    {lastRegisteredBatch.units.map((u) => (
+                      <div
+                        key={u.unitId}
+                        className="flex items-center gap-2 px-2 py-1 rounded border border-[#DDD4C8] bg-[#F6F2EA]/60 text-[10px] font-mono"
+                      >
+                        <span>{u.publicUnitId}</span>
+                        <span className="text-[#837A72]">({u.serialNumber})</span>
+                        {u.qrDataUrl && (
+                          <button
+                            type="button"
+                            onClick={() => downloadDataUrlAsPng(u.qrDataUrl!, `${u.publicUnitId}-qr.png`)}
+                            className="text-[#747E67] hover:underline font-sans font-semibold"
+                          >
+                            QR PNG
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -493,6 +419,23 @@ export const ManufacturerDashboard: React.FC<ManufacturerDashboardProps> = ({
               </div>
             </div>
 
+            <form onSubmit={handleManualLookup} className="flex items-center gap-1.5">
+              <input
+                type="text"
+                placeholder="Lookup by Product ID (e.g. TC-2026-...)"
+                value={lookupId}
+                onChange={(e) => setLookupId(e.target.value)}
+                className="w-52 px-2.5 py-1.5 text-xs font-mono border border-[#DDD4C8] rounded-lg bg-[#F6F2EA]/40 text-[#1B1713] focus:outline-hidden focus:ring-1 focus:ring-[#747E67]"
+              />
+              <button
+                type="submit"
+                disabled={lookupLoading}
+                className="py-1.5 px-2.5 text-xs font-medium bg-[#3E2B22] text-white rounded-lg hover:bg-[#1B1713] disabled:opacity-50"
+              >
+                {lookupLoading ? '...' : 'Find'}
+              </button>
+            </form>
+
             <div className="flex items-center gap-2">
               <Filter className="w-3.5 h-3.5 text-[#837A72]" />
               <select
@@ -546,16 +489,15 @@ export const ManufacturerDashboard: React.FC<ManufacturerDashboardProps> = ({
                           {prod.name}
                         </button>
                         <span className="font-mono text-[11px] text-[#837A72]" title={prod.productId}>
-                          {shortUuid(prod.productId)} · SKU: {prod.sku || '—'}
+                          {prod.publicProductId || shortUuid(prod.productId)} · SKU: {prod.sku || '—'}
                         </span>
                       </td>
                       <td className="py-3 px-4 font-mono tabular-nums">
                         <div className="text-[#1B1713] font-medium">
-                          #{prod.manufacturingDetails.batchNumber}
+                          #{prod.batchNumber || prod.manufacturingDetails.batchNumber}
                         </div>
                         <div className="text-[11px] text-[#837A72]">
-                          Mfg: {prod.manufacturingDate} · Pack:{' '}
-                          {prod.packingDetails?.packingDate || prod.manufacturingDate}
+                          Mfg: {prod.manufacturingDate || 'N/A'}
                         </div>
                         <div className="text-[11px] text-[#3E2B22]">
                           Exp: {prod.expiryDate || 'N/A'}
@@ -637,252 +579,17 @@ export const ManufacturerDashboard: React.FC<ManufacturerDashboardProps> = ({
           )}
         </div>
 
-        {/* Registration Modal (FR2) */}
+        {/* Universal Product & Batch Registration Modal */}
         {showRegisterModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1B1713]/60 backdrop-blur-xs p-4">
-            <div className="bg-[#FFFFFF] rounded-xl shadow-2xl border border-[#DDD4C8] max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-              <div className="px-6 py-4 border-b border-[#EADDD0] flex items-center justify-between bg-[#F6F2EA]">
-                <div>
-                  <h3 className="text-base font-semibold text-[#1B1713]">
-                    Register Product & Batch (FR2)
-                  </h3>
-                  <p className="text-xs text-[#837A72]">
-                    Records manufacturing, packing, batch quantity, and expiry details on-chain
-                  </p>
-                </div>
-                <button
-                  onClick={() => setShowRegisterModal(false)}
-                  className="text-[#837A72] hover:text-[#1B1713] p-1"
-                >
-                  ✕
-                </button>
-              </div>
-
-              <form onSubmit={handleRegisterSubmit} className="p-6 overflow-y-auto space-y-4 text-xs bg-[#FFFFFF]">
-                {formError && (
-                  <div className="p-3 bg-[#EADDD0] border border-[#837A72] rounded-lg text-[#3E2B22] text-xs">
-                    {formError}
-                  </div>
-                )}
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="sm:col-span-2">
-                    <label className="block text-[#1B1713] font-medium mb-1">
-                      Product Commercial Name *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="e.g. BioThera Ultra-Pure Insulin Vial"
-                      value={formData.name}
-                      onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                      className="w-full border border-[#DDD4C8] bg-[#F6F2EA]/40 text-[#1B1713] rounded-lg p-2 text-xs focus:ring-1 focus:ring-[#747E67]"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[#1B1713] font-medium mb-1">Internal SKU *</label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="e.g. BIO-INS-4401"
-                      value={formData.sku}
-                      onChange={(e) => setFormData({ ...formData, sku: e.target.value })}
-                      className="w-full border border-[#DDD4C8] bg-[#F6F2EA]/40 text-[#1B1713] rounded-lg p-2 text-xs focus:ring-1 focus:ring-[#747E67]"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[#1B1713] font-medium mb-1">Category</label>
-                    <select
-                      value={formData.category}
-                      onChange={(e) => setFormData({ ...formData, category: e.target.value })}
-                      className="w-full border border-[#DDD4C8] rounded-lg p-2 text-xs bg-[#FFFFFF] text-[#1B1713] focus:ring-1 focus:ring-[#747E67]"
-                    >
-                      <option value="Pharmaceuticals">Pharmaceuticals</option>
-                      <option value="Food & Beverage">Food & Beverage</option>
-                      <option value="Electronics & Materials">Electronics & Materials</option>
-                      <option value="Chemicals">Chemicals</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-[#1B1713] font-medium mb-1">Product Description</label>
-                  <textarea
-                    rows={2}
-                    placeholder="Clinical formulation, grade, storage guidelines..."
-                    value={formData.description}
-                    onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                    className="w-full border border-[#DDD4C8] bg-[#F6F2EA]/40 text-[#1B1713] rounded-lg p-2 text-xs focus:ring-1 focus:ring-[#747E67]"
-                  />
-                </div>
-
-                <div className="pt-2 border-t border-[#EADDD0]">
-                  <h4 className="font-semibold text-[#1B1713] mb-2">
-                    Batch Quantity & Valuation (FR2 / FR4)
-                  </h4>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div>
-                      <label className="block text-[#1B1713] font-medium mb-1">Initial Batch Quantity *</label>
-                      <input
-                        type="number"
-                        min="1"
-                        required
-                        value={formData.quantity}
-                        onChange={(e) => setFormData({ ...formData, quantity: e.target.value })}
-                        className="w-full border border-[#DDD4C8] bg-[#F6F2EA]/40 rounded-lg p-2 text-xs font-mono text-[#1B1713]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[#1B1713] font-medium mb-1">Unit of Measure *</label>
-                      <select
-                        value={formData.unit}
-                        onChange={(e) => setFormData({ ...formData, unit: e.target.value })}
-                        className="w-full border border-[#DDD4C8] rounded-lg p-2 text-xs bg-[#FFFFFF] text-[#1B1713]"
-                      >
-                        <option value="boxes">boxes</option>
-                        <option value="bottles">bottles</option>
-                        <option value="cartons">cartons</option>
-                        <option value="packs">packs</option>
-                        <option value="units">units</option>
-                        <option value="kg">kg</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-[#1B1713] font-medium mb-1">Unit Price (USD) *</label>
-                      <input
-                        type="number"
-                        min="0.01"
-                        step="0.01"
-                        required
-                        value={formData.basePrice}
-                        onChange={(e) => setFormData({ ...formData, basePrice: e.target.value })}
-                        className="w-full border border-[#DDD4C8] bg-[#F6F2EA]/40 rounded-lg p-2 text-xs font-mono text-[#1B1713]"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                <div className="pt-2 border-t border-[#EADDD0]">
-                  <h4 className="font-semibold text-[#1B1713] mb-2">
-                    Manufacturing, Packing & Expiry Details (FR2)
-                  </h4>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-[#1B1713] font-medium mb-1">Batch Number *</label>
-                      <input
-                        type="text"
-                        required
-                        value={formData.batchNumber}
-                        onChange={(e) => setFormData({ ...formData, batchNumber: e.target.value })}
-                        className="w-full border border-[#DDD4C8] bg-[#F6F2EA]/40 rounded-lg p-2 text-xs font-mono text-[#1B1713]"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-[#1B1713] font-medium mb-1">Manufacturing Date *</label>
-                      <input
-                        type="date"
-                        required
-                        value={formData.manufacturingDate}
-                        onChange={(e) => setFormData({ ...formData, manufacturingDate: e.target.value })}
-                        className="w-full border border-[#DDD4C8] bg-[#F6F2EA]/40 rounded-lg p-2 text-xs text-[#1B1713]"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-[#1B1713] font-medium mb-1">Packing Date *</label>
-                      <input
-                        type="date"
-                        required
-                        value={formData.packingDate}
-                        onChange={(e) => setFormData({ ...formData, packingDate: e.target.value })}
-                        className="w-full border border-[#DDD4C8] bg-[#F6F2EA]/40 rounded-lg p-2 text-xs text-[#1B1713]"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-[#1B1713] font-medium mb-1">Expiry Date *</label>
-                      <input
-                        type="date"
-                        required
-                        value={formData.expiryDate}
-                        onChange={(e) => setFormData({ ...formData, expiryDate: e.target.value })}
-                        className="w-full border border-[#DDD4C8] bg-[#F6F2EA]/40 rounded-lg p-2 text-xs text-[#1B1713]"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-[#1B1713] font-medium mb-1">Packaging Type</label>
-                      <input
-                        type="text"
-                        value={formData.packagingType}
-                        onChange={(e) => setFormData({ ...formData, packagingType: e.target.value })}
-                        placeholder="e.g. Blister-Sealed Cartons"
-                        className="w-full border border-[#DDD4C8] bg-[#F6F2EA]/40 rounded-lg p-2 text-xs text-[#1B1713]"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-[#1B1713] font-medium mb-1">
-                        Ambient Temp & Humidity
-                      </label>
-                      <div className="flex gap-2">
-                        <input
-                          type="text"
-                          placeholder="20°C"
-                          value={formData.ambientTemperature}
-                          onChange={(e) => setFormData({ ...formData, ambientTemperature: e.target.value })}
-                          className="w-1/2 border border-[#DDD4C8] bg-[#F6F2EA]/40 rounded-lg p-2 text-xs text-[#1B1713]"
-                        />
-                        <input
-                          type="text"
-                          placeholder="40% RH"
-                          value={formData.humidity}
-                          onChange={(e) => setFormData({ ...formData, humidity: e.target.value })}
-                          className="w-1/2 border border-[#DDD4C8] bg-[#F6F2EA]/40 rounded-lg p-2 text-xs text-[#1B1713]"
-                        />
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="pt-2 border-t border-[#EADDD0]">
-                  <h4 className="font-semibold text-[#1B1713] mb-2">Ingredients & Formulation Specs</h4>
-                  <div>
-                    <label className="block text-[#1B1713] font-medium mb-1">
-                      Ingredients (comma separated)
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="e.g. Purified Water, Recombinant Factor, Glycerol"
-                      value={formData.ingredientsText}
-                      onChange={(e) => setFormData({ ...formData, ingredientsText: e.target.value })}
-                      className="w-full border border-[#DDD4C8] bg-[#F6F2EA]/40 text-[#1B1713] rounded-lg p-2 text-xs"
-                    />
-                  </div>
-                </div>
-
-                <div className="pt-4 border-t border-[#EADDD0] flex items-center justify-end gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowRegisterModal(false)}
-                    className="py-2 px-3 text-xs text-[#837A72] hover:bg-[#F6F2EA] rounded-lg"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={isSubmitting}
-                    className="py-2 px-4 text-xs font-semibold text-[#FFFFFF] bg-[#747E67] hover:bg-[#5E6752] rounded-lg disabled:opacity-50"
-                  >
-                    {isSubmitting ? 'Minting on Blockchain...' : 'Register & Generate QR Code'}
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>
+          <UniversalRegisterModal
+            currentUser={currentUser}
+            onClose={() => setShowRegisterModal(false)}
+            onRegistered={(result) => {
+              setLastRegisteredBatch(result);
+              setShowRegisterModal(false);
+              onRefreshProducts?.();
+            }}
+          />
         )}
 
         {/* Dispatch Modal */}

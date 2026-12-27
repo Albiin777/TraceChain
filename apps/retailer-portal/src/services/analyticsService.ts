@@ -79,13 +79,13 @@ export async function getWastageStats(range: string = '7d'): Promise<WastageStat
         r.remainingLife < 0.3 ||
         r.quantity <= 15
     )
-    .sort((a, b) => a.product.expiryDate.localeCompare(b.product.expiryDate))
+    .sort((a, b) => (a.product.expiryDate || '9999-12-31').localeCompare(b.product.expiryDate || '9999-12-31'))
     .slice(0, 6)
     .map((r) => ({
       productId: r.productId,
       productName: r.product.name,
       quantity: r.quantity,
-      expiryDate: r.product.expiryDate,
+      expiryDate: r.product.expiryDate || 'N/A',
       daysLeft: daysToExpiry(r.product.expiryDate),
       pricingStatus: r.pricingStatus,
       remainingLife: r.remainingLife,
